@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>手勢控制粒子系統 - 中正專屬版</title>
+    
+    <!-- MediaPipe Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Space+Mono:wght@400;700&family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        
+        :root {
+            --primary-glow: #00ffcc;
+            --secondary-glow: #ff00ff;
+            --bg-dark: #0a0a0f;
+            --text-light: #e0e0ff;
+            --accent: #6366f1;
+            --success: #10b981;
+            --warning: #f59e0b;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Noto Sans TC', 'Space Mono', monospace;
+            background: linear-gradient(135deg, #0a0a0f 0%, #1a1a2e 100%);
+            color: var(--text-light);
+            overflow: hidden;
+            position: relative;
+            height: 100vh;
+        }
+        
+        #particleCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(ellipse at center, rgba(99, 102, 241, 0.1) 0%, transparent 70%);
+        }
+        
+        #videoCanvas {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 320px;
+            height: 240px;
+            border: 2px solid var(--primary-glow);
+            border-radius: 12px;
+            opacity: 0.3;
+            transition: all 0.3s ease;
+            box-shadow: 0 0 30px rgba(0, 255, 204, 0.5);
+        }
+        
+        #videoCanvas.hidden {
+            display: none;
+        }
+        
+        #videoCanvas.skeleton-only {
+            opacity: 0.8;
+        }
+        
+        #videoCanvas:hover {
+            opacity: 0.7;
+        }
+        
+        .video-controls {
+            position: absolute;
+            bottom: 270px;
+            right: 20px;
+            display: flex;
+            gap: 10px;
+            background: rgba(10, 10, 15, 0.8);
+            backdrop-filter: blur(20px);
+            padding: 10px;
+            border-radius: 30px;
+            border: 1px solid rgba(0, 255, 204, 0.3);
+        }
+        
+        .video-control-btn {
+            width: 40px;
+            height: 40px;
+            border: none;
+            background: rgba(99, 102, 241, 0.2);
+            color: var(--text-light);
+            border-radius: 50%;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+        }
+        
+        .video-control-btn:hover {
+            background: rgba(99, 102, 241, 0.4);
+            transform: scale(1.1);
+        }
+        
+        .video-control-btn.active {
+            background: var(--accent);
+            color: white;
+        }
+        
+        .control-panel {
+            position: absolute;
+            top: 30px;
+            left: 30px;
+            background: rgba(10, 10, 15, 0.8);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(0, 255, 204, 0.3);
+            border-radius: 20px;
+            padding: 25px;
+            min-width: 380px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+            transition: transform 0.3s ease, opacity 0.3s ease;
+            transform-origin: left top;
+        }
+        
+        .control-panel.collapsed {
+            transform: translateX(-450px);
+        }
+        
+        .panel-toggle {
+            position: absolute;
+            top: 30px;
+            left: 30px;
+            width: 50px;
+            height: 50px;
+            background: rgba(10, 10, 15, 0.8);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(0, 255, 204, 0.3);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            z-index: 10;
+            font-size: 20px;
+        }
+        
+        .panel-toggle:hover {
+            background: rgba(99, 102, 241, 0.3);
+            transform: scale(1.1);
+        }
+        
+        .panel-toggle.panel-visible {
+            left: 420px;
+        }
+        
+        .title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 28px;
+            font-weight: 900;
+            margin-bottom: 20px;
+            background: linear-gradient(135deg, var(--primary-glow) 0%, var(--secondary-glow) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+        }
+        
+        .mode-selector {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .mode-btn {
+            flex: 1;
+            padding: 10px;
+            background: rgba(99, 102, 241, 0.1);
+            border: 1px solid rgba(99, 102, 241, 0.3);
+            color: var(--text-light);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-family: 'Space Mono', monospace;
+        }
+        
+        .mode-btn:hover {
+            background: rgba(99, 102, 241, 0.2);
+        }
+        
+        .mode-btn.active {
+            background: var(--accent);
+            color: white;
+            border-color: var(--accent);
+        }
+        
+        .text-input-section {
+            display: none;
+            margin-bottom: 20px;
+            padding: 15px;
+            background: rgba(99, 102, 241, 0.1);
+            border-radius: 12px;
+            border: 1px solid rgba(99, 102, 241, 0.3);
+        }
+        
+        .text-input-section.active {
+            display: block;
+        }
+        
+        .text-presets {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+        
+        .preset-btn {
+            padding: 8px;
+            background: rgba(0, 255, 204, 0.1);
+            border: 1px solid rgba(0, 255, 204, 0.3);
+            color: var(--primary-glow);
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 12px;
+        }
+        
+        .preset-btn:hover {
+            background: rgba(0, 255, 204, 0.2);
+            transform: translateY(-2px);
+        }
+        
+        .custom-text-input {
+            width: 100%;
+            padding: 10px;
+            background: rgba(10, 10, 15, 0.6);
+            border: 1px solid rgba(0, 255, 204, 0.3);
+            color: var(--text-light);
+            border-radius: 8px;
+            font-family: 'Noto Sans TC', sans-serif;
+            margin-top: 10px;
+        }
+        
+        .custom-text-input:focus {
+            outline: none;
+            border-color: var(--primary-glow);
+            box-shadow: 0 0 10px rgba(0, 255, 204, 0.3);
+        }
+        
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 20px;
+            padding: 15px;
+            background: rgba(99, 102, 241, 0.1);
+            border-radius: 12px;
+            border: 1px solid rgba(99, 102, 241, 0.3);
+        }
+        
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #ff3b3b;
+            animation: pulse 2s infinite;
+            box-shadow: 0 0 20px currentColor;
+        }
+        
+        .status-dot.active {
+            background: var(--primary-glow);
+        }
+        
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+                transform: scale(1);
+            }
+            50% {
+                opacity: 0.7;
+                transform: scale(1.2);
+            }
+        }
+        
+        .info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-top: 20px;
+        }
+        
+        .info-item {
+            padding: 12px;
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.05) 0%, rgba(0, 255, 204, 0.05) 100%);
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease;
+        }
+        
+        .info-item:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0, 255, 204, 0.2);
+        }
+        
+        .info-label {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: rgba(224, 224, 255, 0.6);
+            margin-bottom: 5px;
+        }
+        
+        .info-value {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--primary-glow);
+        }
+        
+        .gesture-hint {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(10, 10, 15, 0.9);
+            backdrop-filter: blur(20px);
+            padding: 20px 30px;
+            border-radius: 50px;
+            border: 1px solid rgba(0, 255, 204, 0.3);
+            display: flex;
+            align-items: center;
+            gap: 25px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            flex-wrap: wrap;
+            max-width: 90%;
+            justify-content: center;
+        }
+        
+        .hint-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 13px;
+        }
+        
+        .hint-icon {
+            width: 35px;
+            height: 35px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(99, 102, 241, 0.2);
+            border-radius: 10px;
+            font-size: 18px;
+        }
+        
+        .keyboard-hint {
+            position: absolute;
+            top: 30px;
+            right: 30px;
+            background: rgba(10, 10, 15, 0.8);
+            backdrop-filter: blur(20px);
+            padding: 15px 20px;
+            border-radius: 12px;
+            border: 1px solid rgba(0, 255, 204, 0.3);
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+        }
+        
+        .keyboard-hint.expanded {
+            right: auto;
+            left: 90px;
+        }
+        
+        .key-badge {
+            background: var(--accent);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-family: 'Space Mono', monospace;
+        }
+        
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg-dark);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            transition: opacity 0.5s ease;
+        }
+        
+        .loading-text {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 24px;
+            margin-top: 20px;
+            animation: glow 2s ease-in-out infinite;
+        }
+        
+        @keyframes glow {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+        
+        .loader {
+            width: 60px;
+            height: 60px;
+            border: 3px solid rgba(0, 255, 204, 0.1);
+            border-top: 3px solid var(--primary-glow);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="particleCanvas"></canvas>
+    <canvas id="videoCanvas"></canvas>
+    
+    <button class="panel-toggle panel-visible" id="panelToggle" title="隱藏/顯示控制面板">
+        <span id="toggleIcon">◀</span>
+    </button>
+    
+    <div class="video-controls">
+        <button class="video-control-btn" id="hideBtn" title="隱藏">🚫</button>
+        <button class="video-control-btn active" id="previewBtn" title="預覽">📹</button>
+        <button class="video-control-btn" id="skeletonBtn" title="骨架">🦴</button>
+    </div>
+    
+    <div class="control-panel" id="controlPanel">
+        <h1 class="title">粒子控制系統</h1>
+        
+        <div class="mode-selector">
+            <button class="mode-btn active" id="shapeMode">形狀模式</button>
+            <button class="mode-btn" id="textMode">文字模式</button>
+        </div>
+        
+        <div class="text-input-section" id="textInputSection">
+            <div class="text-presets">
+                <button class="preset-btn" data-text="中正生日快樂">中正生日快樂</button>
+                <button class="preset-btn" data-text="恭喜中正">恭喜中正</button>
+                <button class="preset-btn" data-text="中正愛你">中正愛你</button>
+                <button class="preset-btn" data-text="2025生日快樂">2025生日快樂</button>
+            </div>
+            <input type="text" class="custom-text-input" id="customTextInput" placeholder="輸入自訂文字..." maxlength="20">
+        </div>
+        
+        <div class="status-indicator">
+            <div class="status-dot" id="statusDot"></div>
+            <span id="statusText">初始化中...</span>
+        </div>
+        
+        <div class="info-grid">
+            <div class="info-item">
+                <div class="info-label">當前顯示</div>
+                <div class="info-value" id="currentShape">-</div>
+            </div>
+            <div class="info-item">
+                <div class="info-label">粒子數量</div>
+                <div class="info-value" id="particleCount">0</div>
+            </div>
+            <div class="info-item">
+                <div class="info-label">手勢狀態</div>
+                <div class="info-value" id="handStatus">未偵測</div>
+            </div>
+            <div class="info-item">
+                <div class="info-label">距離值</div>
+                <div class="info-value" id="distanceValue">0</div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="keyboard-hint" id="keyboardHint">
+        按 <span class="key-badge">V</span> 切換視訊顯示 | <span class="key-badge">H</span> 隱藏控制面板
+    </div>
+    
+    <div class="gesture-hint">
+        <div class="hint-item">
+            <div class="hint-icon">✋</div>
+            <span>張開切換</span>
+        </div>
+        <div class="hint-item">
+            <div class="hint-icon">✊</div>
+            <span>握拳變色</span>
+        </div>
+        <div class="hint-item">
+            <div class="hint-icon">✌️</div>
+            <span>剪刀手文字</span>
+        </div>
+        <div class="hint-item">
+            <div class="hint-icon">👍</div>
+            <span>讚增加粒子</span>
+        </div>
+        <div class="hint-item">
+            <div class="hint-icon">👎</div>
+            <span>倒讚減少</span>
+        </div>
+        <div class="hint-item">
+            <div class="hint-icon">↔️</div>
+            <span>前後縮放</span>
+        </div>
+    </div>
+    
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="loader"></div>
+        <div class="loading-text">載入手勢偵測模組...</div>
+    </div>
+    
+    <script>
+        // 粒子系統類別
+        class ParticleSystem {
+            constructor(canvas) {
+                this.canvas = canvas;
+                this.ctx = canvas.getContext('2d');
+                this.particles = [];
+                this.particleCount = 1000;
+                this.currentShape = 'heart';
+                this.targetScale = 1;
+                this.currentScale = 1;
+                this.time = 0;
+                this.mode = 'shape'; // 'shape' or 'text'
+                this.currentText = '中正';
+                
+                // 顏色方案
+                this.colorSchemes = [
+                    { primary: '#00ffcc', secondary: '#00ccff', glow: 'rgba(0, 255, 204, 0.3)' },
+                    { primary: '#ff00ff', secondary: '#ff00aa', glow: 'rgba(255, 0, 255, 0.3)' },
+                    { primary: '#ffaa00', secondary: '#ff6600', glow: 'rgba(255, 170, 0, 0.3)' },
+                    { primary: '#00ff00', secondary: '#aaff00', glow: 'rgba(0, 255, 0, 0.3)' },
+                    { primary: '#ff3366', secondary: '#ff6699', glow: 'rgba(255, 51, 102, 0.3)' },
+                    { primary: '#6366f1', secondary: '#818cf8', glow: 'rgba(99, 102, 241, 0.3)' },
+                    { primary: '#10b981', secondary: '#34d399', glow: 'rgba(16, 185, 129, 0.3)' }
+                ];
+                this.currentColorIndex = 0;
+                this.currentColor = this.colorSchemes[0];
+                
+                this.shapes = ['heart', 'flower', 'saturn', 'buddha', 'firework', 'spiral', 'star', 'butterfly'];
+                this.shapeIndex = 0;
+                
+                // 文字粒子相關
+                this.textCanvas = document.createElement('canvas');
+                this.textCtx = this.textCanvas.getContext('2d');
+                this.textCanvas.width = 800;
+                this.textCanvas.height = 200;
+                
+                this.resize();
+                this.initParticles();
+                window.addEventListener('resize', () => this.resize());
+            }
+            
+            resize() {
+                this.canvas.width = window.innerWidth;
+                this.canvas.height = window.innerHeight;
+                this.centerX = this.canvas.width / 2;
+                this.centerY = this.canvas.height / 2;
+            }
+            
+            initParticles() {
+                this.particles = [];
+                for (let i = 0; i < this.particleCount; i++) {
+                    this.particles.push({
+                        x: Math.random() * this.canvas.width,
+                        y: Math.random() * this.canvas.height,
+                        targetX: 0,
+                        targetY: 0,
+                        size: Math.random() * 3 + 1,
+                        speedX: 0,
+                        speedY: 0,
+                        angle: Math.random() * Math.PI * 2,
+                        radius: Math.random() * 200,
+                        opacity: Math.random() * 0.5 + 0.5
+                    });
+                }
+                
+                if (this.mode === 'shape') {
+                    this.updateShape(this.currentShape);
+                } else {
+                    this.updateText(this.currentText);
+                }
+            }
+            
+            updateParticleCount(delta) {
+                const newCount = Math.max(100, Math.min(2000, this.particleCount + delta));
+                if (newCount > this.particleCount) {
+                    // 增加粒子
+                    for (let i = this.particleCount; i < newCount; i++) {
+                        this.particles.push({
+                            x: Math.random() * this.canvas.width,
+                            y: Math.random() * this.canvas.height,
+                            targetX: this.centerX,
+                            targetY: this.centerY,
+                            size: Math.random() * 3 + 1,
+                            speedX: 0,
+                            speedY: 0,
+                            angle: Math.random() * Math.PI * 2,
+                            radius: Math.random() * 200,
+                            opacity: Math.random() * 0.5 + 0.5
+                        });
+                    }
+                } else if (newCount < this.particleCount) {
+                    // 減少粒子
+                    this.particles.splice(newCount);
+                }
+                this.particleCount = newCount;
+                
+                // 重新計算位置
+                if (this.mode === 'shape') {
+                    this.updateShape(this.currentShape);
+                } else {
+                    this.updateText(this.currentText);
+                }
+                
+                document.getElementById('particleCount').textContent = this.particleCount;
+            }
+            
+            setMode(mode) {
+                this.mode = mode;
+                if (mode === 'shape') {
+                    this.updateShape(this.currentShape);
+                } else {
+                    this.updateText(this.currentText);
+                }
+            }
+            
+            updateText(text) {
+                this.currentText = text;
+                
+                // 清除文字畫布
+                this.textCtx.clearRect(0, 0, this.textCanvas.width, this.textCanvas.height);
+                
+                // 設置字體樣式
+                this.textCtx.font = 'bold 120px Noto Sans TC';
+                this.textCtx.fillStyle = 'white';
+                this.textCtx.textAlign = 'center';
+                this.textCtx.textBaseline = 'middle';
+                
+                // 繪製文字
+                this.textCtx.fillText(text, this.textCanvas.width / 2, this.textCanvas.height / 2);
+                
+                // 取得文字像素數據
+                const imageData = this.textCtx.getImageData(0, 0, this.textCanvas.width, this.textCanvas.height);
+                const pixels = imageData.data;
+                
+                // 收集文字像素位置
+                const textPixels = [];
+                const step = 4; // 取樣步長
+                
+                for (let y = 0; y < this.textCanvas.height; y += step) {
+                    for (let x = 0; x < this.textCanvas.width; x += step) {
+                        const index = (y * this.textCanvas.width + x) * 4;
+                        const alpha = pixels[index + 3];
+                        
+                        if (alpha > 128) {
+                            textPixels.push({
+                                x: x - this.textCanvas.width / 2 + this.centerX,
+                                y: y - this.textCanvas.height / 2 + this.centerY
+                            });
+                        }
+                    }
+                }
+                
+                // 分配粒子到文字像素位置
+                if (textPixels.length > 0) {
+                    this.particles.forEach((particle, i) => {
+                        const pixelIndex = Math.floor((i / this.particles.length) * textPixels.length);
+                        const pixel = textPixels[Math.min(pixelIndex, textPixels.length - 1)];
+                        
+                        // 添加一些隨機偏移
+                        particle.targetX = pixel.x + (Math.random() - 0.5) * step;
+                        particle.targetY = pixel.y + (Math.random() - 0.5) * step;
+                    });
+                }
+                
+                document.getElementById('currentShape').textContent = text;
+            }
+            
+            getShapePosition(index, shape) {
+                const t = (index / this.particleCount) * Math.PI * 2;
+                const scale = 150;
+                let x, y;
+                
+                switch(shape) {
+                    case 'heart':
+                        x = 16 * Math.pow(Math.sin(t), 3) * scale / 16;
+                        y = -(13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t)) * scale / 16;
+                        break;
+                        
+                    case 'flower':
+                        const r = scale * Math.cos(5 * t) + scale/2;
+                        x = r * Math.cos(t);
+                        y = r * Math.sin(t);
+                        break;
+                        
+                    case 'saturn':
+                        if (index % 3 === 0) {
+                            const angle = t * 2;
+                            const radius = scale * 0.6;
+                            x = radius * Math.cos(angle);
+                            y = radius * Math.sin(angle);
+                        } else {
+                            const ringRadius = scale * (1 + Math.random() * 0.5);
+                            x = ringRadius * Math.cos(t * 3);
+                            y = ringRadius * Math.sin(t * 3) * 0.3;
+                        }
+                        break;
+                        
+                    case 'buddha':
+                        const section = Math.floor(index / (this.particleCount / 5));
+                        if (section === 0) {
+                            x = scale * 0.5 * Math.cos(t);
+                            y = -scale + scale * 0.5 * Math.sin(t);
+                        } else if (section < 3) {
+                            x = scale * 0.8 * Math.cos(t);
+                            y = scale * 0.3 * Math.sin(t);
+                        } else {
+                            const petalAngle = t * 8;
+                            const petalRadius = scale * (0.5 + 0.3 * Math.cos(petalAngle));
+                            x = petalRadius * Math.cos(t);
+                            y = scale * 0.7 + petalRadius * Math.sin(t) * 0.3;
+                        }
+                        break;
+                        
+                    case 'firework':
+                        const burst = Math.floor(index / (this.particleCount / 8));
+                        const burstAngle = (burst / 8) * Math.PI * 2;
+                        const distance = scale * (0.2 + Math.random() * 0.8);
+                        const spreadAngle = t + burstAngle;
+                        x = distance * Math.cos(spreadAngle);
+                        y = distance * Math.sin(spreadAngle);
+                        break;
+                        
+                    case 'spiral':
+                        const spiralT = t * 3;
+                        const spiralR = scale * t / (Math.PI * 2);
+                        x = spiralR * Math.cos(spiralT);
+                        y = spiralR * Math.sin(spiralT);
+                        break;
+                        
+                    case 'star':
+                        const starPoints = 5;
+                        const outerRadius = scale;
+                        const innerRadius = scale * 0.4;
+                        const angle = t * starPoints;
+                        const radius = (Math.floor(angle / Math.PI) % 2 === 0) ? outerRadius : innerRadius;
+                        x = radius * Math.cos(angle);
+                        y = radius * Math.sin(angle);
+                        break;
+                        
+                    case 'butterfly':
+                        const butterflyScale = scale * 0.7;
+                        x = butterflyScale * Math.sin(t) * (Math.exp(Math.cos(t)) - 2*Math.cos(4*t) - Math.pow(Math.sin(t/12), 5));
+                        y = butterflyScale * Math.cos(t) * (Math.exp(Math.cos(t)) - 2*Math.cos(4*t) - Math.pow(Math.sin(t/12), 5));
+                        break;
+                        
+                    default:
+                        x = scale * Math.cos(t);
+                        y = scale * Math.sin(t);
+                }
+                
+                return { x: this.centerX + x, y: this.centerY + y };
+            }
+            
+            updateShape(shape) {
+                this.currentShape = shape;
+                this.particles.forEach((particle, i) => {
+                    const pos = this.getShapePosition(i, shape);
+                    particle.targetX = pos.x;
+                    particle.targetY = pos.y;
+                });
+                
+                document.getElementById('currentShape').textContent = this.getShapeName(shape);
+                document.getElementById('particleCount').textContent = this.particleCount;
+            }
+            
+            getShapeName(shape) {
+                const names = {
+                    'heart': '愛心',
+                    'flower': '花朵',
+                    'saturn': '土星',
+                    'buddha': '佛像',
+                    'firework': '煙火',
+                    'spiral': '螺旋',
+                    'star': '星星',
+                    'butterfly': '蝴蝶'
+                };
+                return names[shape] || shape;
+            }
+            
+            changeColor() {
+                this.currentColorIndex = (this.currentColorIndex + 1) % this.colorSchemes.length;
+                this.currentColor = this.colorSchemes[this.currentColorIndex];
+            }
+            
+            setScale(distance) {
+                this.targetScale = Math.max(0.5, Math.min(2.0, distance * 3));
+            }
+            
+            update() {
+                this.time += 0.01;
+                this.currentScale += (this.targetScale - this.currentScale) * 0.1;
+                
+                this.particles.forEach((particle, i) => {
+                    const dx = particle.targetX - particle.x;
+                    const dy = particle.targetY - particle.y;
+                    
+                    particle.speedX = dx * 0.05;
+                    particle.speedY = dy * 0.05;
+                    
+                    particle.x += particle.speedX;
+                    particle.y += particle.speedY;
+                    
+                    particle.x += Math.sin(this.time + i * 0.1) * 0.5;
+                    particle.y += Math.cos(this.time + i * 0.1) * 0.5;
+                    
+                    particle.opacity = 0.5 + Math.sin(this.time * 2 + i * 0.2) * 0.3;
+                });
+            }
+            
+            draw() {
+                this.ctx.fillStyle = 'rgba(10, 10, 15, 0.1)';
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                this.particles.forEach((particle) => {
+                    this.ctx.save();
+                    
+                    const scaledX = this.centerX + (particle.x - this.centerX) * this.currentScale;
+                    const scaledY = this.centerY + (particle.y - this.centerY) * this.currentScale;
+                    
+                    const gradient = this.ctx.createRadialGradient(
+                        scaledX, scaledY, 0,
+                        scaledX, scaledY, particle.size * 3
+                    );
+                    gradient.addColorStop(0, this.currentColor.primary);
+                    gradient.addColorStop(0.5, this.currentColor.glow);
+                    gradient.addColorStop(1, 'transparent');
+                    
+                    this.ctx.fillStyle = gradient;
+                    this.ctx.globalAlpha = particle.opacity * 0.5;
+                    this.ctx.fillRect(
+                        scaledX - particle.size * 3,
+                        scaledY - particle.size * 3,
+                        particle.size * 6,
+                        particle.size * 6
+                    );
+                    
+                    this.ctx.beginPath();
+                    this.ctx.arc(scaledX, scaledY, particle.size, 0, Math.PI * 2);
+                    this.ctx.fillStyle = this.currentColor.primary;
+                    this.ctx.globalAlpha = particle.opacity;
+                    this.ctx.fill();
+                    
+                    this.ctx.restore();
+                });
+            }
+            
+            animate() {
+                this.update();
+                this.draw();
+                requestAnimationFrame(() => this.animate());
+            }
+        }
+        
+        // 手勢偵測系統
+        class HandDetector {
+            constructor(videoCanvas, particleSystem) {
+                this.videoCanvas = videoCanvas;
+                this.ctx = videoCanvas.getContext('2d');
+                this.particleSystem = particleSystem;
+                this.hands = null;
+                this.camera = null;
+                this.lastGesture = null;
+                this.gestureDebounce = false;
+                this.videoDisplayMode = 'preview'; // 'hidden', 'preview', 'skeleton'
+                this.currentResults = null;
+                
+                this.init();
+            }
+            
+            async init() {
+                try {
+                    this.hands = new Hands({
+                        locateFile: (file) => {
+                            return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+                        }
+                    });
+                    
+                    this.hands.setOptions({
+                        maxNumHands: 1,
+                        modelComplexity: 1,
+                        minDetectionConfidence: 0.5,
+                        minTrackingConfidence: 0.5
+                    });
+                    
+                    this.hands.onResults((results) => this.onResults(results));
+                    
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        video: { width: 1280, height: 720 }
+                    });
+                    
+                    const video = document.createElement('video');
+                    video.srcObject = stream;
+                    video.play();
+                    
+                    this.camera = new Camera(video, {
+                        onFrame: async () => {
+                            await this.hands.send({ image: video });
+                        },
+                        width: 1280,
+                        height: 720
+                    });
+                    
+                    this.camera.start();
+                    
+                    document.getElementById('statusDot').classList.add('active');
+                    document.getElementById('statusText').textContent = '攝影機已連接';
+                    
+                    setTimeout(() => {
+                        const loadingOverlay = document.getElementById('loadingOverlay');
+                        loadingOverlay.style.opacity = '0';
+                        setTimeout(() => {
+                            loadingOverlay.style.display = 'none';
+                        }, 500);
+                    }, 1000);
+                    
+                } catch (error) {
+                    console.error('初始化失敗:', error);
+                    document.getElementById('statusText').textContent = '初始化失敗';
+                }
+            }
+            
+            setVideoDisplayMode(mode) {
+                this.videoDisplayMode = mode;
+                const canvas = document.getElementById('videoCanvas');
+                
+                canvas.classList.remove('hidden', 'skeleton-only');
+                
+                if (mode === 'hidden') {
+                    canvas.classList.add('hidden');
+                } else if (mode === 'skeleton') {
+                    canvas.classList.add('skeleton-only');
+                }
+                
+                // 重新繪製
+                if (this.currentResults) {
+                    this.drawVideoFrame(this.currentResults);
+                }
+            }
+            
+            onResults(results) {
+                this.currentResults = results;
+                this.drawVideoFrame(results);
+                
+                if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                    const landmarks = results.multiHandLandmarks[0];
+                    
+                    this.detectGesture(landmarks);
+                    
+                    const distance = this.calculateDistance(landmarks);
+                    this.particleSystem.setScale(distance);
+                    
+                    document.getElementById('distanceValue').textContent = Math.round(distance * 100) + '%';
+                    document.getElementById('handStatus').textContent = '偵測中';
+                } else {
+                    document.getElementById('handStatus').textContent = '未偵測';
+                    document.getElementById('distanceValue').textContent = '0';
+                }
+            }
+            
+            drawVideoFrame(results) {
+                if (this.videoDisplayMode === 'hidden') return;
+                
+                this.ctx.save();
+                this.ctx.clearRect(0, 0, this.videoCanvas.width, this.videoCanvas.height);
+                this.ctx.translate(this.videoCanvas.width, 0);
+                this.ctx.scale(-1, 1);
+                
+                if (this.videoDisplayMode === 'preview') {
+                    this.ctx.drawImage(results.image, 0, 0, this.videoCanvas.width, this.videoCanvas.height);
+                }
+                
+                if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                    this.drawHand(results.multiHandLandmarks[0]);
+                }
+                
+                this.ctx.restore();
+            }
+            
+            drawHand(landmarks) {
+                const connections = HAND_CONNECTIONS;
+                
+                this.ctx.strokeStyle = '#00ffcc';
+                this.ctx.lineWidth = 2;
+                
+                for (const connection of connections) {
+                    const start = landmarks[connection[0]];
+                    const end = landmarks[connection[1]];
+                    
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(start.x * this.videoCanvas.width, start.y * this.videoCanvas.height);
+                    this.ctx.lineTo(end.x * this.videoCanvas.width, end.y * this.videoCanvas.height);
+                    this.ctx.stroke();
+                }
+                
+                for (const landmark of landmarks) {
+                    this.ctx.beginPath();
+                    this.ctx.arc(
+                        landmark.x * this.videoCanvas.width,
+                        landmark.y * this.videoCanvas.height,
+                        5, 0, Math.PI * 2
+                    );
+                    this.ctx.fillStyle = '#ff00ff';
+                    this.ctx.fill();
+                }
+            }
+            
+            detectGesture(landmarks) {
+                const gesture = this.classifyGesture(landmarks);
+                
+                if (!this.gestureDebounce && gesture !== this.lastGesture) {
+                    switch(gesture) {
+                        case 'open':
+                            // 張開手掌 - 切換形狀
+                            if (this.particleSystem.mode === 'shape') {
+                                const shapes = this.particleSystem.shapes;
+                                this.particleSystem.shapeIndex = (this.particleSystem.shapeIndex + 1) % shapes.length;
+                                this.particleSystem.updateShape(shapes[this.particleSystem.shapeIndex]);
+                            }
+                            break;
+                            
+                        case 'closed':
+                            // 握拳 - 變色
+                            this.particleSystem.changeColor();
+                            break;
+                            
+                        case 'peace':
+                            // 剪刀手 - 切換到文字模式
+                            document.getElementById('textMode').click();
+                            break;
+                            
+                        case 'thumbsUp':
+                            // 讚 - 增加粒子
+                            this.particleSystem.updateParticleCount(100);
+                            break;
+                            
+                        case 'thumbsDown':
+                            // 倒讚 - 減少粒子
+                            this.particleSystem.updateParticleCount(-100);
+                            break;
+                    }
+                    
+                    if (gesture) {
+                        this.lastGesture = gesture;
+                        this.gestureDebounce = true;
+                        setTimeout(() => {
+                            this.gestureDebounce = false;
+                            this.lastGesture = null;
+                        }, 500);
+                    }
+                }
+            }
+            
+            classifyGesture(landmarks) {
+                // 手指尖端和基部索引
+                const tipIndices = [4, 8, 12, 16, 20];
+                const dipIndices = [3, 7, 11, 15, 19];
+                const pipIndices = [2, 6, 10, 14, 18];
+                const mcpIndices = [1, 5, 9, 13, 17];
+                
+                // 檢查每根手指是否伸展
+                const fingers = [];
+                
+                // 拇指（特殊處理，因為側向）
+                fingers[0] = Math.abs(landmarks[tipIndices[0]].x - landmarks[mcpIndices[0]].x) > 
+                            Math.abs(landmarks[dipIndices[0]].x - landmarks[mcpIndices[0]].x);
+                
+                // 其他四指
+                for (let i = 1; i < 5; i++) {
+                    fingers[i] = landmarks[tipIndices[i]].y < landmarks[pipIndices[i]].y;
+                }
+                
+                const extendedCount = fingers.filter(f => f).length;
+                
+                // 手勢分類
+                if (extendedCount === 5) {
+                    return 'open';
+                } else if (extendedCount === 0) {
+                    return 'closed';
+                } else if (fingers[1] && fingers[2] && !fingers[0] && !fingers[3] && !fingers[4]) {
+                    return 'peace';
+                } else if (fingers[0] && !fingers[1] && !fingers[2] && !fingers[3] && !fingers[4]) {
+                    // 檢查拇指方向（向上或向下）
+                    if (landmarks[tipIndices[0]].y < landmarks[mcpIndices[0]].y) {
+                        return 'thumbsUp';
+                    } else if (landmarks[tipIndices[0]].y > landmarks[mcpIndices[0]].y) {
+                        return 'thumbsDown';
+                    }
+                }
+                
+                return null;
+            }
+            
+            calculateDistance(landmarks) {
+                const wrist = landmarks[0];
+                const middleTip = landmarks[12];
+                
+                const distance = Math.sqrt(
+                    Math.pow(middleTip.x - wrist.x, 2) +
+                    Math.pow(middleTip.y - wrist.y, 2)
+                );
+                
+                return Math.max(0.5, Math.min(2, distance * 4));
+            }
+        }
+        
+        // 初始化應用
+        window.addEventListener('DOMContentLoaded', () => {
+            const particleCanvas = document.getElementById('particleCanvas');
+            const videoCanvas = document.getElementById('videoCanvas');
+            
+            const particleSystem = new ParticleSystem(particleCanvas);
+            particleSystem.animate();
+            
+            const handDetector = new HandDetector(videoCanvas, particleSystem);
+            
+            // 模式切換按鈕
+            document.getElementById('shapeMode').addEventListener('click', function() {
+                document.getElementById('shapeMode').classList.add('active');
+                document.getElementById('textMode').classList.remove('active');
+                document.getElementById('textInputSection').classList.remove('active');
+                particleSystem.setMode('shape');
+            });
+            
+            document.getElementById('textMode').addEventListener('click', function() {
+                document.getElementById('textMode').classList.add('active');
+                document.getElementById('shapeMode').classList.remove('active');
+                document.getElementById('textInputSection').classList.add('active');
+                particleSystem.setMode('text');
+                particleSystem.updateText(particleSystem.currentText);
+            });
+            
+            // 預設文字按鈕
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const text = this.dataset.text;
+                    particleSystem.updateText(text);
+                    document.getElementById('customTextInput').value = text;
+                });
+            });
+            
+            // 自訂文字輸入
+            document.getElementById('customTextInput').addEventListener('input', function() {
+                if (this.value.trim()) {
+                    particleSystem.updateText(this.value.trim());
+                }
+            });
+            
+            // 視訊顯示控制按鈕
+            document.getElementById('hideBtn').addEventListener('click', function() {
+                document.querySelectorAll('.video-control-btn').forEach(btn => btn.classList.remove('active'));
+                this.classList.add('active');
+                handDetector.setVideoDisplayMode('hidden');
+            });
+            
+            document.getElementById('previewBtn').addEventListener('click', function() {
+                document.querySelectorAll('.video-control-btn').forEach(btn => btn.classList.remove('active'));
+                this.classList.add('active');
+                handDetector.setVideoDisplayMode('preview');
+            });
+            
+            document.getElementById('skeletonBtn').addEventListener('click', function() {
+                document.querySelectorAll('.video-control-btn').forEach(btn => btn.classList.remove('active'));
+                this.classList.add('active');
+                handDetector.setVideoDisplayMode('skeleton');
+            });
+            
+            // 鍵盤快捷鍵
+            document.addEventListener('keydown', function(e) {
+                const key = e.key.toLowerCase();
+                
+                if (key === 'v') {
+                    // 循環切換視訊模式
+                    const modes = ['hidden', 'preview', 'skeleton'];
+                    const currentMode = handDetector.videoDisplayMode;
+                    const currentIndex = modes.indexOf(currentMode);
+                    const nextIndex = (currentIndex + 1) % modes.length;
+                    const nextMode = modes[nextIndex];
+                    
+                    handDetector.setVideoDisplayMode(nextMode);
+                    
+                    // 更新按鈕狀態
+                    document.querySelectorAll('.video-control-btn').forEach(btn => btn.classList.remove('active'));
+                    if (nextMode === 'hidden') {
+                        document.getElementById('hideBtn').classList.add('active');
+                    } else if (nextMode === 'preview') {
+                        document.getElementById('previewBtn').classList.add('active');
+                    } else if (nextMode === 'skeleton') {
+                        document.getElementById('skeletonBtn').classList.add('active');
+                    }
+                } else if (key === 'h') {
+                    // 切換控制面板顯示
+                    document.getElementById('panelToggle').click();
+                }
+            });
+            
+            // 控制面板切換功能
+            let isPanelVisible = true;
+            document.getElementById('panelToggle').addEventListener('click', function() {
+                isPanelVisible = !isPanelVisible;
+                const panel = document.getElementById('controlPanel');
+                const toggle = document.getElementById('panelToggle');
+                const icon = document.getElementById('toggleIcon');
+                const keyboardHint = document.getElementById('keyboardHint');
+                
+                if (isPanelVisible) {
+                    panel.classList.remove('collapsed');
+                    toggle.classList.add('panel-visible');
+                    keyboardHint.classList.remove('expanded');
+                    icon.textContent = '◀';
+                    toggle.title = '隱藏控制面板';
+                } else {
+                    panel.classList.add('collapsed');
+                    toggle.classList.remove('panel-visible');
+                    keyboardHint.classList.add('expanded');
+                    icon.textContent = '▶';
+                    toggle.title = '顯示控制面板';
+                }
+            });
+        });
+    </script>
+</body>
+</html>
